@@ -86,7 +86,7 @@ export default function SessioniPage() {
         isLoading: corsiLoading,
         error: corsiError,
         mutate: corsiMutate,
-    } = useSWR(API_ENDPOINTS.corsi, fetcher);
+    } = useSWR('/corsi?include=commessa', fetcher);
 
     const {
         data: indispData,

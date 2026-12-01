@@ -1,5 +1,5 @@
 import { Aula } from "@progetto/shared/validation/aula.schema";
-import { Corso } from "@progetto/shared/validation/corso.schema";
+import { Corso, CorsoWithRelations } from "@progetto/shared/validation/corso.schema";
 import { Docente } from "@progetto/shared/validation/docente.schema";
 import { Indisponibilita } from "@progetto/shared/validation/indisponibilita.schema";
 import { Sede } from "@progetto/shared/validation/sede.schema";
@@ -11,7 +11,7 @@ import { buildRows, makeHeader, toDateKey } from "./utils";
 
 
 export function sessioniToRows(
-  corsi: Corso[],
+  corsi: CorsoWithRelations<"commessa">[],
   sessioni: SessioneWithRelations<"docente">[]
 ): CalendarRow[] {
   return corsi.map((c) => {
@@ -38,7 +38,7 @@ export function sessioniToRows(
     const header = (
       <Box sx={{ flex: 1, p: 1, display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
         <Typography variant="caption" sx={{ fontWeight: 700 }}>Commessa:</Typography>
-        <Typography variant="body2" noWrap title={c.nome}>{c.nome}</Typography>
+        <Typography variant="body2" noWrap title={c.commessa.codice_commessa}>{c.commessa.codice_commessa}</Typography>
       </Box>
     );
 
