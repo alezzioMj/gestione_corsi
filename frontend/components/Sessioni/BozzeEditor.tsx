@@ -5,8 +5,6 @@ import AsyncContent from "../AsyncContent";
 import { useAuleBySede } from "@/hooks/useAuleBySede";
 import { useUpdateEntity } from "@/hooks/useUpdateEntity";
 import React from "react";
-import SaveIcon from "@mui/icons-material/Save"
-
 type Conflitto = { code: string; message: string };
 
 type Bozza = {
@@ -75,16 +73,22 @@ interface Props {
     sedi: SedeOption[];
 }
 
+const PAGE_SIZE = 5;
+const isMattina = (ora: string) => ora.slice(0, 5) < "13:00";
+
+const formatData = (iso: string) =>
+    new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("it-IT", {
+        weekday: "long", day: "numeric", month: "long", year: "numeric",
+    });
+
 export default function BozzeEditor({ corsoId, docenti, sedi }: Props) {
     const { data, error, mutate } = useSWR<BozzeResponse>(bozzeKey(corsoId), fetcher);
 
-    const conflittiPerId = new Map(data?.conflitti.map((c) => [c.id, c.conflitti] as const));
-    const incomplete = new Set(data?.incomplete);
     return (
         <Stack spacing={2} sx={{ p: 2 }}>
             <Typography variant="h6">Bozze sessioni</Typography>
             <Typography variant="body2" color="text.secondary">
-                Modifica data, orari, docente, sede e aula di ogni sessione e salva la riga. Le sessioni diventano
+                Modifica data, orari, docente, sede e aula di ogni sessione e conferma la riga. Le sessioni diventano
                 definitive solo al passo successivo.
             </Typography>
 
@@ -95,40 +99,95 @@ export default function BozzeEditor({ corsoId, docenti, sedi }: Props) {
                 empty={<Alert severity="warning">Nessuna bozza disponibile per questo corso.</Alert>}
                 isEmpty={(d) => d.bozze.length === 0}
             >
-                {(d) => (
-                    <>
-                        {d.conflitti.length > 0 || d.incomplete.length > 0 ? (
-                            <Alert severity="warning">
-                                {d.conflitti.length} sessioni in conflitto, {d.incomplete.length} incomplete: correggile
-                                prima di confermare.
-                            </Alert>
-                        ) : (
-                            <Alert severity="success">Nessun conflitto: puoi procedere alla conferma.</Alert>
-                        )}
-
-                        {d.bozze.map((b, index) => (
-                            <BozzaRow
-                                key={b.id}
-                                bozza={b}
-                                index={index}
-                                conflitti={conflittiPerId.get(b.id) ?? []}
-                                incompleta={incomplete.has(b.id)}
-                                docenti={docenti}
-                                sedi={sedi}
-                                onSaved={() => mutate()}
-                            />
-                        ))}
-                    </>
-                )}
+                {(d) => <BozzeList data={d} docenti={docenti} sedi={sedi} onSaved={() => mutate()} />}
             </AsyncContent>
         </Stack>
-    )
+    );
 }
 
+interface BozzeListProps {
+    data: BozzeResponse;
+    docenti: DocenteOption[];
+    sedi: SedeOption[];
+    onSaved: () => void;
+}
+
+function BozzeList({ data, docenti, sedi, onSaved }: BozzeListProps) {
+    const [page, setPage] = React.useState(0);
+
+    const conflittiPerId = new Map(data.conflitti.map((c) => [c.id, c.conflitti] as const));
+    const incomplete = new Set(data.incomplete);
+
+    // ordinate per data + ora inizio, poi paginate a blocchi di 5
+    const sorted = [...data.bozze].sort((a, b) =>
+        (a.data.slice(0, 10) + a.ora_inizio).localeCompare(b.data.slice(0, 10) + b.ora_inizio)
+    );
+    const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+    const current = Math.min(page, totalPages - 1); // se dopo un salvataggio le pagine diminuiscono
+    const pageItems = sorted.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+
+    // raggruppo per data (l'ordine di inserimento è già quello cronologico)
+    const groups = new Map<string, Bozza[]>();
+    pageItems.forEach((b) => {
+        const day = b.data.slice(0, 10);
+        groups.set(day, [...(groups.get(day) ?? []), b]);
+    });
+
+    return (
+        <>
+            {data.conflitti.length > 0 || data.incomplete.length > 0 ? (
+                <Alert severity="warning">
+                    {data.conflitti.length} sessioni in conflitto, {data.incomplete.length} incomplete: correggile
+                    prima di confermare.
+                </Alert>
+            ) : (
+                <Alert severity="success">Nessun conflitto: puoi procedere alla conferma.</Alert>
+            )}
+
+            {[...groups.entries()].map(([day, items], i) => (
+                <Stack
+                    key={day}
+                    sx={{
+                        gap: 1.5,
+                        p: 2,
+                        borderRadius: 2,
+                        bgcolor: i % 2 === 0 ? "action.hover" : "action.selected",
+                    }}
+                >
+                    <Typography variant="h5" sx={{ textTransform: "capitalize" }}>
+                        {formatData(day)}
+                    </Typography>
+                    {items.map((b) => (
+                        <BozzaRow
+                            key={`${b.id}-${JSON.stringify(toRowForm(b))}`}
+                            bozza={b}
+                            conflitti={conflittiPerId.get(b.id) ?? []}
+                            incompleta={incomplete.has(b.id)}
+                            docenti={docenti}
+                            sedi={sedi}
+                            onSaved={onSaved}
+                        />
+                    ))}
+                </Stack>
+            ))}
+
+            <Stack sx={{ direction: "row", alignItems: "center", justifyContent: "center", gap: 2 }}>
+                <Button size="small" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                    Precedente
+                </Button>
+                <Typography variant="body2">
+                    Pagina {current + 1} di {totalPages}
+                </Typography>
+                <Button size="small" disabled={current >= totalPages - 1} onClick={() => setPage(current + 1)}>
+                    Successiva
+                </Button>
+            </Stack>
+        </>
+    );
+}
 
 interface BozzaRowProps {
     bozza: Bozza;
-    index: number;
     conflitti: Conflitto[];
     incompleta: boolean;
     docenti: DocenteOption[];
@@ -136,7 +195,7 @@ interface BozzaRowProps {
     onSaved: () => void;
 }
 
-function BozzaRow({ bozza, index, conflitti, incompleta, docenti, sedi, onSaved }: BozzaRowProps) {
+function BozzaRow({ bozza, conflitti, incompleta, docenti, sedi, onSaved }: BozzaRowProps) {
     const [form, setForm] = React.useState<RowForm>(() => toRowForm(bozza));
     const { update, submitting } = useUpdateEntity<SessionePatch, unknown>("/sessioni", "Sessione aggiornata");
     const { aule } = useAuleBySede(true, form.sede_id ? Number(form.sede_id) : null);
@@ -163,85 +222,99 @@ function BozzaRow({ bozza, index, conflitti, incompleta, docenti, sedi, onSaved 
             aula_id: form.aula_id ? Number(form.aula_id) : undefined,
             note: form.note || null,
         });
-        if (ok) onSaved(); // rilegge bozze e conflitti
+        if (ok) onSaved(); // rilegge bozze e conflitti: la card finisce nel gruppo/fascia giusti
     };
 
     return (
         <Paper
             variant="outlined"
-            sx={{ p: 2, borderColor: messaggi.length > 0 || incompleta ? "warning.main" : "divider" }}
+            sx={{
+                p: 2,
+                display: "flex",
+                flexDirection: { xs: "column", md: "row" },
+                gap: 2,
+                alignItems: { md: "center" },
+                borderColor: messaggi.length > 0 || incompleta ? "warning.main" : "divider",
+            }}
         >
-            <Stack sx={{ alignItems: "center", justifyContent: "space-between", direction: "row", mb: 1.5 }}>
-                <Stack spacing={1} sx={{ alignItems: "center", justifyContent: "space-between", direction: "row", mb: 1.5 }}>
-                    <Chip label={`#${index + 1}`} size="small" />
-                    <Typography variant="subtitle1">{bozza.modulo?.titolo ?? `Sessione ${bozza.id}`}</Typography>
-                    {dirty && <Chip label="Modifiche non salvate" size="small" color="info" variant="outlined" />}
+            {/* colonna sinistra: fascia + orari */}
+            <Stack spacing={1} sx={{ alignItems: "center", width: { md: 140 }, flexShrink: 0 }}>
+                <Typography variant="subtitle1">{isMattina(bozza.ora_inizio) ? "Mattina" : "Pomeriggio"}</Typography>
+                <Stack sx={{ direction: "row", gap: 1 }}>
+                    <TextField
+                        label="Ora inizio" type="time" size="small" value={form.ora_inizio}
+                        onChange={(e) => set("ora_inizio", e.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                        sx={{ width: 110 }}
+                    />
+                    <TextField
+                        label="Ora fine" type="time" size="small" value={form.ora_fine}
+                        error={!!form.ora_fine && form.ora_fine <= form.ora_inizio}
+                        onChange={(e) => set("ora_fine", e.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                        sx={{ width: 110 }}
+                    />
                 </Stack>
-                <Button
-                    size="small"
-                    variant="contained"
-                    startIcon={<SaveIcon />}
-                    disabled={!dirty || !valid || submitting}
-                    onClick={handleSave}
-                >
-                    {submitting ? "Salvataggio..." : "Salva riga"}
-                </Button>
             </Stack>
 
-            {(messaggi.length > 0 || incompleta) && (
-                <Stack sx={{ gap: 1, flexWrap: "wrap", direction: "row", mb: 1.5 }}>
-                    {messaggi.map((m) => <Chip key={m} label={m} size="small" color="warning" />)}
-                    {incompleta && <Chip label="Mancano docente, sede o aula" size="small" color="warning" />}
-                </Stack>
-            )}
+            {/* colonna centrale: campi */}
+            <Stack spacing={1.5} sx={{ flex: 1, minWidth: 0 }}>
+                {(messaggi.length > 0 || incompleta || dirty) && (
+                    <Stack sx={{ gap: 1, flexWrap: "wrap", direction: "row" }}>
+                        {messaggi.map((m) => <Chip key={m} label={m} size="small" color="warning" />)}
+                        {incompleta && <Chip label="Mancano docente, sede o aula" size="small" color="warning" />}
+                        {dirty && <Chip label="Modifiche non salvate" size="small" color="info" variant="outlined" />}
+                    </Stack>
+                )}
 
-            <Stack direction={{ xs: "column", md: "row" }} spacing={2} sx={{ mb: 1.5 }}>
+                <Stack sx={{ flexDirection: { xs: "column", md: "row" }, gap: 2 }}>
+                    <TextField
+                        label="Data" type="date" size="small" value={form.data}
+                        onChange={(e) => set("data", e.target.value)}
+                        slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                    <TextField
+                        select label="Docente" size="small" sx={{ minWidth: 200 }}
+                        value={form.docente_cf}
+                        onChange={(e) => set("docente_cf", e.target.value)}
+                    >
+                        {docentiAbilitati.map((d) => (
+                            <MenuItem key={d.codice_fiscale} value={d.codice_fiscale}>{d.nome} {d.cognome}</MenuItem>
+                        ))}
+                    </TextField>
+                    <TextField
+                        select label="Sede" size="small" sx={{ minWidth: 180 }}
+                        value={form.sede_id}
+                        // cambiando sede l'aula va riscelta
+                        onChange={(e) => setForm((prev) => ({ ...prev, sede_id: e.target.value, aula_id: "" }))}
+                    >
+                        {sedi.map((s) => <MenuItem key={s.id} value={String(s.id)}>{s.nome}</MenuItem>)}
+                    </TextField>
+                    <TextField
+                        select label="Aula" size="small" sx={{ minWidth: 160 }}
+                        value={form.aula_id} disabled={!form.sede_id}
+                        onChange={(e) => set("aula_id", e.target.value)}
+                    >
+                        {aule.map((a) => <MenuItem key={a.id} value={String(a.id)}>{a.nome}</MenuItem>)}
+                    </TextField>
+                </Stack>
+
                 <TextField
-                    label="Data" type="date" size="small" value={form.data}
-                    onChange={(e) => set("data", e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true } }}
+                    label="Note" size="small" fullWidth value={form.note}
+                    onChange={(e) => set("note", e.target.value)}
                 />
-                <TextField
-                    label="Ora inizio" type="time" size="small" value={form.ora_inizio}
-                    onChange={(e) => set("ora_inizio", e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                />
-                <TextField
-                    label="Ora fine" type="time" size="small" value={form.ora_fine}
-                    error={!!form.ora_fine && form.ora_fine <= form.ora_inizio}
-                    onChange={(e) => set("ora_fine", e.target.value)}
-                    slotProps={{ inputLabel: { shrink: true } }}
-                />
-                <TextField
-                    select label="Docente" size="small" sx={{ minWidth: 200 }}
-                    value={form.docente_cf}
-                    onChange={(e) => set("docente_cf", e.target.value)}
-                >
-                    {docentiAbilitati.map((d) => (
-                        <MenuItem key={d.codice_fiscale} value={d.codice_fiscale}>{d.nome} {d.cognome}</MenuItem>
-                    ))}
-                </TextField>
-                <TextField
-                    select label="Sede" size="small" sx={{ minWidth: 180 }}
-                    value={form.sede_id}
-                    // cambiando sede l'aula va riscelta
-                    onChange={(e) => setForm((prev) => ({ ...prev, sede_id: e.target.value, aula_id: "" }))}
-                >
-                    {sedi.map((s) => <MenuItem key={s.id} value={String(s.id)}>{s.nome}</MenuItem>)}
-                </TextField>
-                <TextField
-                    select label="Aula" size="small" sx={{ minWidth: 160 }}
-                    value={form.aula_id} disabled={!form.sede_id}
-                    onChange={(e) => set("aula_id", e.target.value)}
-                >
-                    {aule.map((a) => <MenuItem key={a.id} value={String(a.id)}>{a.nome}</MenuItem>)}
-                </TextField>
             </Stack>
 
-            <TextField
-                label="Note" size="small" fullWidth value={form.note}
-                onChange={(e) => set("note", e.target.value)}
-            />
+            {/* colonna destra: tasto check */}
+            <Button
+                color="success"
+                disabled={!dirty || !valid || submitting}
+                onClick={handleSave}
+                aria-label="Conferma riga"
+                sx={{ flexShrink: 0 }}
+            >
+                Check
+            </Button>
         </Paper>
     );
 }
