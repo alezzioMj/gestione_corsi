@@ -87,8 +87,12 @@ export default function DocentiPage() {
                                 <Paper key={d.codice_fiscale} variant="outlined" sx={{ p: 2, display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                                     <DocenteCard
                                         docente={d}
-                                        onEdit={() => mutate()} // Passa la funzione di refresh
-                                        onDelete={handleDeleteDocente} // Passa la funzione di eliminazione
+                                        onEdit={() => {
+                                                dialog.openEdit(d);
+                                                mutate();
+                                            }
+                                        }
+                                        onDelete={handleDeleteDocente}
                                     />
                                 </Paper>
                             ))

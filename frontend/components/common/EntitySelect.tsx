@@ -19,6 +19,7 @@ export default function EntitySelect<T, I extends string | number>({
 }: EntitySelectProps<T, I>) {
     return (
         <Autocomplete
+            fullWidth
             options={options}
             disabled={disabled}
             getOptionLabel={getOptionLabel}
